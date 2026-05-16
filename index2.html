@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Versus Breaker - Team Color</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #020617;
+            color: #f8fafc;
+            font-family: 'Orbitron', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            background: radial-gradient(circle, #0f172a 0%, #020617 100%);
+            display: block;
+            margin: 0 auto;
+            border-left: 2px solid #1e293b;
+            border-right: 2px solid #1e293b;
+        }
+        .neon-blue { text-shadow: 0 0 10px #38bdf8; color: #38bdf8; }
+        .neon-red { text-shadow: 0 0 10px #f43f5e; color: #f43f5e; }
+        #overlay {
+            background: rgba(2, 6, 23, 0.9);
+            backdrop-filter: blur(10px);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen">
+
+<div class="fixed top-4 w-full max-w-lg px-6 flex justify-between items-center z-10">
+    <div class="text-center">
+        <div class="text-[10px] text-slate-500 uppercase">CPU (RED)</div>
+        <div id="cpu-score" class="text-2xl neon-red">0</div>
+    </div>
+    <div class="text-center px-4 py-1 bg-slate-900/80 rounded-full border border-slate-700">
+        <div id="game-status" class="text-[10px] text-slate-400 italic">5000 PTS TO WIN</div>
+    </div>
+    <div class="text-center">
+        <div class="text-[10px] text-slate-500 uppercase">YOU (BLUE)</div>
+        <div id="player-score" class="text-2xl neon-blue">0</div>
+    </div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="overlay" class="fixed inset-0 flex flex-col items-center justify-center z-50">
+    <h1 class="text-5xl font-bold mb-2 text-white italic tracking-tighter text-center">NEON<br><span class="neon-blue" id="win-status">VERSUS</span></h1>
+    <p id="overlay-msg" class="text-slate-400 mb-8 text-sm tracking-widest uppercase text-center px-4">Detailed Match Statistics</p>
+
+    <div id="final-results" class="hidden flex flex-col gap-6 mb-10 w-full max-w-md p-6 bg-white/5 rounded-2xl border border-white/10 backdrop-blur-md">
+        <div class="flex justify-around items-center border-b border-white/10 pb-4">
+            <div class="text-center">
+                <div class="text-[10px] text-slate-500 uppercase mb-1">YOUR TOTAL</div>
+                <div id="final-player-score" class="text-4xl font-bold neon-blue">0</div>
+            </div>
+            <div class="text-slate-700 text-xl font-light italic">VS</div>
+            <div class="text-center">
+                <div class="text-[10px] text-slate-500 uppercase mb-1">CPU TOTAL</div>
+                <div id="final-cpu-score" class="text-4xl font-bold neon-red">0</div>
+            </div>
+        </div>
+
+        <div class="space-y-4">
+            <div class="grid grid-cols-3 text-center text-[10px] text-slate-500 uppercase tracking-widest border-b border-white/5 pb-1">
+                <div>PLAYER</div>
+                <div>METRIC</div>
+                <div>CPU</div>
+            </div>
+            
+            <div class="grid grid-cols-3 text-center items-center">
+                <div class="text-blue-400"><span id="stat-p-blocks">0</span> <span class="text-[8px] opacity-50">x150</span></div>
+                <div class="text-[9px] text-slate-400">BLOCKS</div>
+                <div class="text-red-400"><span id="stat-c-blocks">0</span> <span class="text-[8px] opacity-50">x150</span></div>
+            </div>
+            
+            <div class="grid grid-cols-3 text-center items-center">
+                <div class="text-blue-400"><span id="stat-p-returns">0</span> <span class="text-[8px] opacity-50">x50</span></div>
+                <div class="text-[9px] text-slate-400">RETURNS</div>
+                <div class="text-red-400"><span id="stat-c-returns">0</span> <span class="text-[8px] opacity-50">x50</span></div>
+            </div>
+            
+            <div class="grid grid-cols-3 text-center items-center">
+                <div class="text-blue-400"><span id="stat-p-goals">0</span> <span class="text-[8px] opacity-50">x100</span></div>
+                <div class="text-[9px] text-slate-400">GOAL SHOTS</div>
+                <div class="text-red-400"><span id="stat-c-goals">0</span> <span class="text-[8px] opacity-50">x100</span></div>
+            </div>
+        </div>
+    </div>
+    
+    <button id="start-btn" class="px-10 py-4 bg-blue-600 hover:bg-blue-500 text-white rounded-full font-bold transition-all transform hover:scale-105 shadow-[0_0_20px_rgba(37,99,235,0.4)]">
+        BATTLE START
+    </button>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const cpuScoreEl = document.getElementById('cpu-score');
+const playerScoreEl = document.getElementById('player-score');
+const startBtn = document.getElementById('start-btn');
+const overlay = document.getElementById('overlay');
+
+let width, height;
+let gameState = 'MENU';
+
+let score = { 
+    player: 0, cpu: 0,
+    p_blocks: 0, c_blocks: 0,
+    p_returns: 0, c_returns: 0,
+    p_goals: 0, c_goals: 0
+};
+
+const WINNING_SCORE = 5000; 
+const BALL_SPEED = 6.5;
+
+let balls = [];
+let p1 = { x: 0, y: 0, w: 90, h: 12, color: '#38bdf8' }; // Player (Blue)
+let p2 = { x: 0, y: 0, w: 90, h: 12, color: '#f43f5e' }; // CPU (Red)
+let bricks = [];
+let particles = [];
+
+function resize() {
+    width = Math.min(window.innerWidth, 500);
+    height = window.innerHeight;
+    canvas.width = width;
+    canvas.height = height;
+    p1.y = height - 50;
+    p2.y = 50;
+    if (gameState === 'MENU') initBricks();
+}
+
+function initBricks() {
+    bricks = [];
+    const rows = 5;
+    const cols = 6;
+    const padding = 8;
+    const bW = (width - 60 - (cols - 1) * padding) / cols;
+    const bH = 16;
+    const offsetTop = height / 2 - (rows * (bH + padding)) / 2;
+
+    for(let r=0; r<rows; r++) {
+        for(let c=0; c<cols; c++) {
+            bricks.push({
+                x: 30 + c * (bW + padding),
+                y: offsetTop + r * (bH + padding),
+                w: bW,
+                h: bH,
+                status: 1,
+                color: r < rows/2 ? '#f43f5e' : '#38bdf8'
+            });
+        }
+    }
+}
+
+function createBall(startY, initialDy, initialColor) {
+    return {
+        x: width / 2,
+        y: startY,
+        dx: (Math.random() - 0.5) * 4,
+        dy: initialDy,
+        radius: 8,
+        speed: BALL_SPEED,
+        color: initialColor || '#ffffff' // 初期は白
+    };
+}
+
+function resetBalls() {
+    balls = [
+        createBall(height - 150, -BALL_SPEED, p1.color), // Player's ball
+        createBall(150, BALL_SPEED, p2.color)           // CPU's ball
+    ];
+}
+
+function checkBrickCollision(ball, brick) {
+    if (brick.status === 0) return false;
+    let closestX = Math.max(brick.x, Math.min(ball.x, brick.x + brick.w));
+    let closestY = Math.max(brick.y, Math.min(ball.y, brick.y + brick.h));
+    let distanceX = ball.x - closestX;
+    let distanceY = ball.y - closestY;
+    let distanceSquared = (distanceX * distanceX) + (distanceY * distanceY);
+
+    if (distanceSquared < (ball.radius * ball.radius)) {
+        let overlapX = ball.radius - Math.abs(distanceX);
+        let overlapY = ball.radius - Math.abs(distanceY);
+        if (overlapX < overlapY) {
+            ball.dx *= -1;
+            ball.x += distanceX > 0 ? overlapX : -overlapX;
+        } else {
+            ball.dy *= -1;
+            ball.y += distanceY > 0 ? overlapY : -overlapY;
+        }
+        return true;
+    }
+    return false;
+}
+
+function update() {
+    if (gameState !== 'PLAYING') return;
+
+    balls.forEach((ball, bIdx) => {
+        ball.x += ball.dx;
+        ball.y += ball.dy;
+
+        // Wall collisions
+        if (ball.x + ball.radius > width || ball.x - ball.radius < 0) {
+            ball.dx *= -1;
+            ball.x = ball.x < ball.radius ? ball.radius : (ball.x > width - ball.radius ? width - ball.radius : ball.x);
+        }
+
+        // Scoring: Missed ball (相手に100ポイント)
+        if (ball.y < -20) {
+            score.player += 100;
+            score.p_goals++; 
+            updateUI();
+            checkWin();
+            if (gameState === 'PLAYING') resetBallByIndex(bIdx, 150, BALL_SPEED, p2.color);
+            return;
+        } else if (ball.y > height + 20) {
+            score.cpu += 100;
+            score.c_goals++;
+            updateUI();
+            checkWin();
+            if (gameState === 'PLAYING') resetBallByIndex(bIdx, height - 150, -BALL_SPEED, p1.color);
+            return;
+        }
+
+        // Paddle Return: カラーチェンジと所有権変更
+        if (ball.dy > 0 && ball.y + ball.radius > p1.y && ball.y < p1.y + p1.h && 
+            ball.x > p1.x && ball.x < p1.x + p1.w) {
+            let collidePoint = (ball.x - (p1.x + p1.w / 2)) / (p1.w / 2);
+            let angle = collidePoint * (Math.PI / 3); 
+            ball.dx = BALL_SPEED * Math.sin(angle);
+            ball.dy = -BALL_SPEED * Math.cos(angle);
+            ball.y = p1.y - ball.radius;
+            ball.color = p1.color; // 青色に変化
+            score.player += 50; 
+            score.p_returns++; 
+            updateUI();
+            createParticles(ball.x, ball.y, p1.color, 8);
+        }
+
+        if (ball.dy < 0 && ball.y - ball.radius < p2.y + p2.h && ball.y > p2.y && 
+            ball.x > p2.x && ball.x < p2.x + p2.w) {
+            let collidePoint = (ball.x - (p2.x + p2.w / 2)) / (p2.w / 2);
+            let angle = collidePoint * (Math.PI / 3);
+            ball.dx = BALL_SPEED * Math.sin(angle);
+            ball.dy = BALL_SPEED * Math.cos(angle);
+            ball.y = p2.y + p2.h + ball.radius;
+            ball.color = p2.color; // 赤色に変化
+            score.cpu += 50; 
+            score.c_returns++; 
+            updateUI();
+            createParticles(ball.x, ball.y, p2.color, 8);
+        }
+
+        // Brick Collision: ボールの色に基づいて得点を付与
+        bricks.forEach(b => {
+            if (checkBrickCollision(ball, b)) {
+                b.status = 0;
+                createParticles(ball.x, ball.y, b.color, 12);
+                if (ball.color === p1.color) { // プレイヤーのボール
+                    score.player += 150;
+                    score.p_blocks++;
+                } else if (ball.color === p2.color) { // CPUのボール
+                    score.cpu += 150;
+                    score.c_blocks++;
+                } else { // 初期状態など
+                    if (ball.dy > 0) { score.cpu += 150; score.c_blocks++; }
+                    else { score.player += 150; score.p_blocks++; }
+                }
+                updateUI();
+                checkWin();
+            }
+        });
+    });
+
+    // Simple CPU AI
+    let incomingBalls = balls.filter(b => b.dy < 0).sort((a, b) => a.y - b.y);
+    let targetX = incomingBalls.length > 0 ? incomingBalls[0].x : width / 2;
+    p2.x += (targetX - (p2.x + p2.w / 2)) * 0.18;
+    p2.x = Math.max(0, Math.min(width - p2.w, p2.x));
+
+    particles.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+        if (p.life <= 0) particles.splice(i, 1);
+    });
+}
+
+function updateUI() {
+    playerScoreEl.innerText = score.player;
+    cpuScoreEl.innerText = score.cpu;
+}
+
+function resetBallByIndex(idx, startY, dy, color) {
+    balls[idx] = createBall(startY, dy, color);
+}
+
+function checkWin() {
+    if (score.player >= WINNING_SCORE || score.cpu >= WINNING_SCORE) {
+        gameState = 'GAMEOVER';
+        overlay.classList.remove('hidden');
+        
+        const winStatus = document.getElementById('win-status');
+        if (score.player >= WINNING_SCORE) {
+            winStatus.innerText = "YOU WIN!";
+            winStatus.className = "neon-blue";
+        } else {
+            winStatus.innerText = "CPU WINS";
+            winStatus.className = "neon-red";
+        }
+        
+        document.getElementById('final-results').classList.remove('hidden');
+        document.getElementById('final-player-score').innerText = score.player;
+        document.getElementById('final-cpu-score').innerText = score.cpu;
+        
+        document.getElementById('stat-p-blocks').innerText = score.p_blocks;
+        document.getElementById('stat-c-blocks').innerText = score.c_blocks;
+        document.getElementById('stat-p-returns').innerText = score.p_returns;
+        document.getElementById('stat-c-returns').innerText = score.c_returns;
+        document.getElementById('stat-p-goals').innerText = score.p_goals;
+        document.getElementById('stat-c-goals').innerText = score.c_goals;
+        
+        startBtn.innerText = "REMATCH";
+    } else {
+        // ブロックリセット時にボールもリセット
+        if (bricks.length > 0 && bricks.every(b => b.status === 0)) {
+            initBricks();
+            resetBalls();
+        }
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, width, height);
+
+    // Background Grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+    ctx.beginPath();
+    for(let i=0; i<width; i+=40) { ctx.moveTo(i, 0); ctx.lineTo(i, height); }
+    for(let i=0; i<height; i+=40) { ctx.moveTo(0, i); ctx.lineTo(width, i); }
+    ctx.stroke();
+
+    // Bricks
+    bricks.forEach(b => {
+        if (b.status === 1) {
+            ctx.shadowBlur = 10; ctx.shadowColor = b.color;
+            ctx.fillStyle = b.color; ctx.beginPath();
+            ctx.roundRect(b.x, b.y, b.w, b.h, 4); ctx.fill();
+        }
+    });
+
+    // Paddles
+    [p1, p2].forEach(p => {
+        ctx.shadowBlur = 15; ctx.shadowColor = p.color;
+        ctx.fillStyle = p.color; ctx.beginPath();
+        ctx.roundRect(p.x, p.y, p.w, p.h, 6); ctx.fill();
+    });
+
+    // Balls: 所有権のある色で描画
+    balls.forEach(ball => {
+        ctx.shadowBlur = 15; ctx.shadowColor = ball.color;
+        ctx.fillStyle = ball.color;
+        ctx.beginPath();
+        ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2); ctx.fill();
+        // 中心を白っぽくしてネオン感を出す
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.beginPath();
+        ctx.arc(ball.x, ball.y, ball.radius * 0.5, 0, Math.PI * 2); ctx.fill();
+    });
+
+    // Particles
+    particles.forEach(p => {
+        ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(() => {
+        update();
+        draw();
+    });
+}
+
+function createParticles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+        particles.push({
+            x, y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8,
+            life: 1.0, color
+        });
+    }
+}
+
+window.addEventListener('mousemove', (e) => {
+    if (gameState !== 'PLAYING') return;
+    const rect = canvas.getBoundingClientRect();
+    p1.x = (e.clientX - rect.left) - p1.w / 2;
+    p1.x = Math.max(0, Math.min(width - p1.w, p1.x));
+});
+
+window.addEventListener('touchmove', (e) => {
+    if (gameState !== 'PLAYING') return;
+    const rect = canvas.getBoundingClientRect();
+    p1.x = (e.touches[0].clientX - rect.left) - p1.w / 2;
+    p1.x = Math.max(0, Math.min(width - p1.w, p1.x));
+    e.preventDefault();
+}, { passive: false });
+
+startBtn.addEventListener('click', () => {
+    score = { 
+        player: 0, cpu: 0,
+        p_blocks: 0, c_blocks: 0,
+        p_returns: 0, c_returns: 0,
+        p_goals: 0, c_goals: 0
+    };
+    updateUI();
+    initBricks();
+    resetBalls();
+    gameState = 'PLAYING';
+    
+    overlay.classList.add('hidden');
+    document.getElementById('final-results').classList.add('hidden');
+});
+
+window.addEventListener('resize', resize);
+window.onload = () => { resize(); draw(); };
+</script>
+</body>
+</html>
